@@ -129,8 +129,16 @@ function breakoutProb(g: Game, drift: number): number {
     for (let i = 1; i < active.length; i++) if (active[i] > active[i - 1]) up++;
     inc = up / (active.length - 1);
   }
+  // A slope from 2 points is not evidence like a slope from 14: in p02
+  // three 2-day games with slopes 0.21-0.33 (and rising-day share 1.0 from
+  // a single day-to-day step) outranked the real 4-day breakout (slope
+  // 0.28 over 4 days, R^2 0.72) and all three failed. So the slope is
+  // shrunk toward 0 by n/(n+3) — 0.40 at n=2, 0.82 at n=14 — before the
+  // platform drift is removed. Level features (lifetime average, last-3)
+  // are left untouched: a young game's level is measured, its trend is not.
+  const slopeShrunk = theilSenSlope(active) * (n / (n + 3));
   const feats = [
-    clamp(theilSenSlope(active) - drift, -0.1, 0.35),
+    clamp(slopeShrunk - drift, -0.1, 0.35),
     logFitR2(active),
     clamp(mom, 0.5, 2.5),
     Math.log(last3 + 1),
@@ -147,11 +155,15 @@ function breakoutProb(g: Game, drift: number): number {
   for (let j = 0; j < feats.length; j++) z += W[j] * ((feats[j] - MU[j]) / SD[j]);
   let p = 1 / (1 + Math.exp(-Math.max(-30, Math.min(30, z))));
   // Single-day launches: a first day of 800-1500 visits broke out 4/10
-  // times in practice; 500-800 did so 1/7 times.
+  // times in practice; 500-800 did so 1/7 times. The floor is kept
+  // modest (0.20, not 0.35): in p02/p04 the old 0.35 floor put these
+  // coin-flip launches above proven growers (real breakouts at p 0.19-0.31)
+  // and they all failed, so the floor only keeps a launch in contention,
+  // it never outranks a strong grower.
   if (n === 1) {
     const first = active[0];
-    if (first >= 800 && first < 1500) p = Math.max(p, 0.35);
-    else if (first >= 500 && first < 800) p = Math.max(p, 0.15);
+    if (first >= 800 && first < 1500) p = Math.max(p, 0.2);
+    else if (first >= 500 && first < 800) p = Math.max(p, 0.1);
   }
   return { p, jump: maxJump(active) };
 }
